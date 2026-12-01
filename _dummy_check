@@ -1,0 +1,120 @@
+class_name TerrainMap
+extends Node3D
+
+const MAP_SIZE: int = GameData.MAP_SIZE
+const TILE_SIZE: float = GameData.TILE_SIZE
+const CHUNK_SIZE: int = 8
+const CHUNKS_PER_SIDE: int = MAP_SIZE / CHUNK_SIZE
+
+# Per-cell arrays indexed by [z * MAP_SIZE + x]
+var heights: PackedFloat32Array = PackedFloat32Array()
+var prop_types: Array[String] = [] # "", "tree", "stone", "ore", "fish", "shrine"
+var prop_nodes: Array = []
+var buildings: Array = [] # Building node or null
+var pending_jobs: Array = [] # Dictionary job or null
+var soil_tinted: PackedByteArray = PackedByteArray()
+
+var astar: AStar2D = AStar2D.new()
+var _chunk_meshes: Array[MeshInstance3D] = []
+var _terrain_mat: StandardMaterial3D
+var _props_root: Node3D
+var _water_mesh: MeshInstance3D
+var _clutter_mmi: MultiMeshInstance3D
+var _shore_flora_root: Node3D
+var _color_noise: FastNoiseLite
+var _sway_time: float = 0.0
+
+func _ready() -> void:
+	_color_noise = FastNoiseLite.new()
+	_color_noise.seed = 31337
+	_color_noise.frequency = 0.16
+
+	_terrain_mat = StandardMaterial3D.new()
+	_terrain_mat.vertex_color_use_as_albedo = true
+	_terrain_mat.roughness = 0.90
+	_terrain_mat.metallic = 0.0
+
+	_props_root = Node3D.new()
+	_props_root.name = "PropsRoot"
+	add_child(_props_root)
+
+	_shore_flora_root = Node3D.new()
+	_shore_flora_root.name = "ShoreFloraRoot"
+	add_child(_shore_flora_root)
+
+	_init_arrays()
+	_generate_world()
+	_create_chunks()
+	_create_water_plane()
+	_setup_meadow_clutter()
+	_populate_shore_flora()
+	_rebuild_all_astar()
+
+func _process(delta: float) -> void:
+	_sway_time += delta * 1.6
+	# Subtle breeze sway on trees
+	for i in range(prop_types.size()):
+		if prop_types[i] == "tree" and prop_nodes[i] != null:
+			var n: Node3D = prop_nodes[i]
+			var phase := float(i % 19) * 0.5
+			n.rotation_degrees.z = sin(_sway_time + phase) * 1.4
+			n.rotation_degrees.x = cos(_sway_time * 0.8 + phase) * 1.1
+
+func _setup_meadow_clutter() -> void:
+	if DisplayServer.get_name() == "headless":
+		return
+	if _clutter_mmi != null:
+		_clutter_mmi.queue_free()
+	_clutter_mmi = MultiMeshInstance3D.new()
+	_clutter_mmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	var mm := MultiMesh.new()
+	mm.transform_format = MultiMesh.TRANSFORM_3D
+	mm.use_colors = true
+	var blade := PrismMesh.new()
+	blade.size = Vector3(0.14, 0.24, 0.14)
+	var cmat := StandardMaterial3D.new()
+	cmat.vertex_color_use_as_albedo = true
+	cmat.roughness = 0.9
+	blade.material = cmat
+	mm.mesh = blade
+	_clutter_mmi.multimesh = mm
+	add_child(_clutter_mmi)
+	refresh_meadow_clutter()
+
+func refresh_meadow_clutter() -> void:
+	if _clutter_mmi == null or _clutter_mmi.multimesh == null:
+		return
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 88412
+	var xforms: Array[Transform3D] = []
+	var cols: Array[Color] = []
+	var flower_palette: Array[Color] = [
+		Color(0.24, 0.56, 0.18), Color(0.28, 0.60, 0.22), Color(0.20, 0.50, 0.16),
+		Color(0.95, 0.82, 0.24), Color(0.94, 0.44, 0.58), Color(0.56, 0.72, 0.98)
+	]
+	for z in range(1, MAP_SIZE - 1):
+		for x in range(1, MAP_SIZE - 1):
+			var i := z * MAP_SIZE + x
+			var h := heights[i]
+			if h < 0.14 or h > 1.25 or buildings[i] != null:
+				continue
+			var count_on_tile := rng.randi_range(0, 2)
+			for _k in range(count_on_tile):
+				var w := grid_to_world(Vector2i(x, z))
+				w.x += rng.randf_range(-0.75, 0.75)
+				w.z += rng.randf_range(-0.75, 0.75)
+				w.y = h + 0.08
+				var basis_t := Basis.from_euler(Vector3(0.0, rng.randf() * TAU, 0.0)).scaled(Vector3.ONE * rng.randf_range(0.75, 1.35))
+				xforms.append(Transform3D(basis_t, w))
+				var is_fl := rng.randf() < 0.18
+				cols.append(flower_palette[rng.randi_range(3, 5) if is_fl else rng.randi_range(0, 2)])
+
+	var mm := _clutter_mmi.multimesh
+	mm.instance_count = xforms.size()
+	for idx_m in range(xforms.size()):
+		mm.set_instance_transform(idx_m, xforms[idx_m])
+		mm.set_instance_color(idx_m, cols[idx_m])
+
+func rebuild_all_from_loaded_state(h_arr: Array, s_arr: Array, loaded_props: Array) -> void:
+	for i in range(mini(h_arr.size(), heights.size()):
+		pass
