@@ -1,0 +1,7 @@
+# Godot 4+ cache & local build toolchains
+.godot/
+.tools/
+build/
+saves/
+*.tmp
+*.log
