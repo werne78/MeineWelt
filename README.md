@@ -54,9 +54,57 @@ Guide a band of living settlers in an idyllic river valley surrounded by forests
 
 ### Understanding the Icon Interface
 - **Top Left**: Resource tiles displaying each resource icon, exact numerical stock, and capacity bar (**Wood**, **Stone**, **Food**, **Water**, **Iron Ore**, **Swords**), followed by **Population**, **Happiness**, and **Open Orders**.
-- **Top Right**: **Day/Night Cycle**, **Weather**, **Game Speed** (`Pause`, `1x`, `2x`, `3.5x`), **Defense Alarm Bell**, **Save** (`I–III`), **Load** (`I–III`), **Music/SFX Toggle**, and **Help (`?`)**.
+- **Top Right**: **Day/Night Cycle**, **Weather**, **Game Speed** (`Pause`, `1x`, `2x`, `3.5x`), **Defense Alarm Bell**, **Save** (`Slots I–III`), **Load** (`Slots I–III`), **Music/SFX Toggle**, and **Help (`?`)**.
 - **Bottom Bar**: Category icons (**Select**, **1. Settlement & Roads**, **2. Food & Resources**, **3. Smithy & Defense**, **4. NPC Orders & Terraforming**) and their building/order icons.
 - **Instant Mouse-Over Tooltips**: Hover over *any* icon, bar, event badge, or selected entity to view full details, costs, and stats!
+
+---
+
+## Building & Running from Source
+
+### System & Build Requirements
+- **Operating System**: Windows 10 / 11 (64-bit)
+- **Graphics**: Vulkan 1.0+ compatible GPU (Godot Forward+ renderer)
+- **Engine**: [Godot Engine 4.3 Stable (Standard / GDScript, 64-bit)](https://godotengine.org/download/archive/4.3-stable/) — *no C#/.NET SDK or C++ compiler required*
+- **Export Templates**: **Godot `4.3.stable` Export Templates** (required only when exporting a standalone `.exe`)
+
+### 1. Run Directly in the Godot Editor
+1. Clone or download this repository:
+   ```powershell
+   git clone https://github.com/werne78/MeineWelt.git
+   cd MeineWelt
+   ```
+2. Launch **Godot Engine 4.3**, click **Import**, select `project.godot`, and click **Import & Edit**.
+3. Press **`F5`** (or click the **Play** button in the top-right corner) to run the game immediately.
+
+### 2. Build a Standalone Windows Executable (`MeineWelt.exe`)
+The repository includes a pre-configured `Windows Desktop` preset in `export_presets.cfg` with `binary_format/embed_pck=true`. Exporting produces a **single self-contained `build/MeineWelt.exe`** with all scenes, scripts, shaders, icons, and procedural audio embedded (no external `.pck` file required).
+
+#### Option A — Build via Godot Editor (GUI)
+1. Open `project.godot` in **Godot Engine 4.3**.
+2. Install the export templates once: click **Editor → Manage Export Templates… → Download and Install** (or choose **Install from File** and select `Godot_v4.3-stable_export_templates.tpz`).
+3. Create a `build` folder inside the project directory if it does not exist yet.
+4. Open **Project → Export…**, select the **Windows Desktop** preset, and click **Export Project…**.
+5. Uncheck **Export With Debug** (for a clean release executable), verify the target path `build/MeineWelt.exe`, and click **Save**.
+
+#### Option B — Build via Command Line (Headless CLI / CI)
+Make sure `Godot_v4.3-stable_win64_console.exe` (from the official Godot 4.3 zip) is available and the `4.3.stable` export templates are installed under `%APPDATA%\Godot\export_templates\4.3.stable\`. Then run from the repository root in PowerShell:
+
+```powershell
+# 1. Initialize the .godot/ import cache on a fresh clone
+Godot_v4.3-stable_win64_console.exe --headless --path . --import
+
+# 2. Create output directory and export the standalone release .exe
+New-Item -ItemType Directory -Force -Path build
+Godot_v4.3-stable_win64_console.exe --headless --path . --export-release "Windows Desktop" "build/MeineWelt.exe"
+```
+
+### 3. Run Automated Verification Tests (Optional)
+You can run the headless gameplay & mechanics verification suite (testing wall gates, 3-tier upgrades, save/load, and night-siege defense) from PowerShell:
+
+```powershell
+Godot_v4.3-stable_win64_console.exe --headless --path . --script res://tests/verify_game.gd
+```
 
 ---
 
@@ -108,7 +156,50 @@ Errichte in einem grünen Flusstal Deine eigene Siedlung, gestalte das Gelände 
 
 ---
 
-## Spiel starten / Projekt öffnen
+## Spiel starten, selbst bauen (`MeineWelt.exe`) & testen
 
-- **Windows-Executable**: Starte `build/MeineWelt.exe` direkt per Doppelklick (Windows 10/11 64-Bit, Vulkan-fähige Grafikkarte).
-- **Aus dem Quellcode (Godot Engine)**: Öffne `project.godot` in **Godot Engine 4.3** (Standard/Forward+) und drücke `F5` zum Starten oder exportiere über *Project → Export → Windows Desktop*.
+### System- & Bau-Voraussetzungen
+- **Betriebssystem**: Windows 10 / 11 (64-Bit)
+- **Grafikkarte**: Vulkan-1.0-fähige GPU (Godot Forward+ Renderer)
+- **Engine (zum Öffnen & Kompilieren)**: [Godot Engine 4.3 Stable (Standard / GDScript, Windows 64-Bit)](https://godotengine.org/download/archive/4.3-stable/) – *kein .NET/C#-SDK und kein C++-Compiler erforderlich*
+- **Export-Vorlagen**: **Godot `4.3.stable` Export Templates** (nur für den Export als eigenständige `.exe` nötig)
+
+### 1. Direkt aus dem Quellcode im Godot-Editor starten
+1. Klone oder entpacke dieses Repository:
+   ```powershell
+   git clone https://github.com/werne78/MeineWelt.git
+   cd MeineWelt
+   ```
+2. Starte **Godot Engine 4.3**, klicke auf **Importieren (Import)**, wähle die Datei `project.godot` aus und bestätige mit **Importieren & Bearbeiten**.
+3. Drücke **`F5`** (oder klicke oben rechts auf das **Play-Symbol**), um das Spiel sofort zu starten.
+
+### 2. Eigenständige Windows-Executable (`build/MeineWelt.exe`) bauen
+In `export_presets.cfg` ist das Export-Profil **Windows Desktop** bereits fertig mit `binary_format/embed_pck=true` eingerichtet. Dadurch entsteht beim Export eine **einzige, komplett eigenständige Datei `build/MeineWelt.exe`**, in der alle Szenen, Skripte, Shader, Icons und prozeduralen Sounds/Musikstücke direkt eingebettet sind (keine separate `.pck`-Datei nötig).
+
+#### Variante A – Über die Godot-Oberfläche (GUI)
+1. Öffne `project.godot` in **Godot Engine 4.3**.
+2. Installiere einmalig die Export-Vorlagen: **Editor → Export-Vorlagen verwalten… (Manage Export Templates…) → Herunterladen und Installieren (Download and Install)** *(alternativ offline über „Aus Datei installieren“ mit `Godot_v4.3-stable_export_templates.tpz`)*.
+3. Lege im Hauptverzeichnis des Projekts (falls noch nicht vorhanden) einen Ordner `build` an.
+4. Öffne **Projekt → Exportieren… (Project → Export…)**, wähle das vorkonfigurierte Preset **Windows Desktop** aus und klicke unten auf **Projekt exportieren… (Export Project…)**.
+5. Entferne für einen Release-Build den Haken bei **Mit Debug exportieren (Export With Debug)**, prüfe den Zielpfad `build/MeineWelt.exe` und klicke auf **Speichern (Save)**.
+
+#### Variante B – Per Kommandozeile (Headless CLI / Automatisierung)
+Stelle sicher, dass `Godot_v4.3-stable_win64_console.exe` verfügbar ist und die `4.3.stable`-Export-Vorlagen unter `%APPDATA%\Godot\export_templates\4.3.stable\` installiert sind. Führe anschließend im Projektverzeichnis in PowerShell folgende Befehle aus:
+
+```powershell
+# 1. Projekt-Cache (.godot/) bei einem frischen Klon einmalig initialisieren
+Godot_v4.3-stable_win64_console.exe --headless --path . --import
+
+# 2. Zielordner anlegen und eigenständige Release-EXE bauen
+New-Item -ItemType Directory -Force -Path build
+Godot_v4.3-stable_win64_console.exe --headless --path . --export-release "Windows Desktop" "build/MeineWelt.exe"
+```
+
+Danach kann `build/MeineWelt.exe` direkt per Doppelklick auf jedem 64-Bit-Windows-10/11-PC gestartet werden.
+
+### 3. Automatische Spielmechanik-Tests ausführen (Optional)
+Das Repository enthält ein Headless-Testskript (`tests/verify_game.gd`), das Mauertore, das 3-stufige Gebäude-Upgrade-System, Speichern/Laden sowie die nächtliche Verteidigung automatisch überprüft:
+
+```powershell
+Godot_v4.3-stable_win64_console.exe --headless --path . --script res://tests/verify_game.gd
+```
