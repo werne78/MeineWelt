@@ -88,6 +88,7 @@ static func _draw_icon(img: Image, key: String) -> void:
 	var green_dk := Color(0.16, 0.48, 0.20)
 	var red := Color(0.90, 0.28, 0.24)
 	var blue := Color(0.28, 0.68, 0.98)
+	var cyan := Color(0.32, 0.92, 1.0)
 	var cream := Color(0.94, 0.90, 0.80)
 
 	match key:
@@ -106,7 +107,6 @@ static func _draw_icon(img: Image, key: String) -> void:
 			_circle(img, 18, 21, 4.5, Color(0.86, 0.89, 0.93))
 
 		"res_food":
-			# Golden loaf & wheat stalks
 			_circle(img, 24, 29, 12.0, Color(0.82, 0.54, 0.18))
 			_circle(img, 24, 27, 10.5, gold)
 			_line(img, Vector2(19, 23), Vector2(22, 29), 1.4, wood_dk)
@@ -131,6 +131,24 @@ static func _draw_icon(img: Image, key: String) -> void:
 			_line(img, Vector2(13, 37), Vector2(39, 11), 2.8, steel)
 			_line(img, Vector2(15, 29), Vector2(23, 37), 2.2, gold)
 
+		"res_bows", "b_bowyer":
+			_line(img, Vector2(16, 9), Vector2(31, 24), 2.8, wood_lt)
+			_line(img, Vector2(31, 24), Vector2(16, 39), 2.8, wood_lt)
+			_line(img, Vector2(16, 9), Vector2(16, 39), 1.2, cream)
+			_line(img, Vector2(10, 24), Vector2(39, 24), 2.0, green)
+			_tri(img, Vector2(35, 19), Vector2(35, 29), Vector2(43, 24), steel)
+
+		"res_runes", "order_shrine":
+			_tri(img, Vector2(24, 6), Vector2(12, 24), Vector2(36, 24), cyan)
+			_tri(img, Vector2(12, 24), Vector2(36, 24), Vector2(24, 42), Color(0.18, 0.62, 0.92))
+			_tri(img, Vector2(24, 10), Vector2(17, 24), Vector2(24, 24), Color(0.82, 0.98, 1.0))
+			_circle(img, 24, 24, 3.2, gold)
+
+		"res_flour":
+			_rect(img, 14, 16, 20, 24, cream)
+			_rect(img, 17, 11, 14, 5, wood_lt)
+			_circle(img, 24, 28, 5.0, gold)
+
 		"stat_pop":
 			_circle(img, 24, 15, 7.5, cream)
 			_tri(img, Vector2(24, 21), Vector2(10, 41), Vector2(38, 41), Color(0.28, 0.56, 0.86))
@@ -150,15 +168,35 @@ static func _draw_icon(img: Image, key: String) -> void:
 			_line(img, Vector2(16, 24), Vector2(31, 24), 1.6, wood_dk)
 			_line(img, Vector2(16, 31), Vector2(26, 31), 1.6, green_dk)
 
+		"stat_rank":
+			# Royal Golden Crown
+			_rect(img, 10, 28, 28, 8, gold)
+			_tri(img, Vector2(10, 28), Vector2(18, 28), Vector2(12, 14), gold)
+			_tri(img, Vector2(18, 28), Vector2(30, 28), Vector2(24, 11), gold)
+			_tri(img, Vector2(30, 28), Vector2(38, 28), Vector2(36, 14), gold)
+			_circle(img, 24, 32, 2.5, red)
+			_circle(img, 15, 32, 2.0, cyan)
+			_circle(img, 33, 32, 2.0, cyan)
+
 		"stat_hp":
 			_circle(img, 18, 19, 8.5, red)
 			_circle(img, 30, 19, 8.5, red)
 			_tri(img, Vector2(10, 22), Vector2(38, 22), Vector2(24, 40), red)
 
+		"role_healer":
+			_circle(img, 24, 24, 15.0, Color(0.16, 0.42, 0.24))
+			_rect(img, 20, 11, 8, 26, Color(0.45, 0.98, 0.58))
+			_rect(img, 11, 20, 26, 8, Color(0.45, 0.98, 0.58))
+
 		"stat_sleep", "time_night":
 			_circle(img, 24, 24, 13.5, Color(0.82, 0.88, 1.0))
 			_circle(img, 30, 19, 11.5, Color(0.10, 0.12, 0.16))
 			_circle(img, 35, 13, 2.4, gold)
+
+		"time_blood_moon":
+			_circle(img, 24, 24, 15.0, Color(0.45, 0.06, 0.08))
+			_circle(img, 24, 24, 12.5, Color(0.95, 0.18, 0.16))
+			_circle(img, 20, 20, 3.5, Color(1.0, 0.46, 0.35))
 
 		"time_day", "weather_sunny":
 			_circle(img, 24, 24, 10.5, gold)
@@ -166,6 +204,34 @@ static func _draw_icon(img: Image, key: String) -> void:
 				var ang := float(i) * PI * 0.25
 				var dir := Vector2(cos(ang), sin(ang))
 				_line(img, Vector2(24, 24) + dir * 13.5, Vector2(24, 24) + dir * 18.5, 2.0, gold)
+
+		"season_spring":
+			for i in range(5):
+				var ang := float(i) * TAU / 5.0
+				var p := Vector2(24, 24) + Vector2(cos(ang), sin(ang)) * 9.0
+				_circle(img, p.x, p.y, 6.5, Color(0.98, 0.54, 0.74))
+			_circle(img, 24, 24, 5.0, gold)
+
+		"season_summer":
+			_circle(img, 24, 24, 11.5, Color(1.0, 0.72, 0.16))
+			for i in range(8):
+				var ang := float(i) * PI * 0.25
+				var dir := Vector2(cos(ang), sin(ang))
+				_line(img, Vector2(24, 24) + dir * 14.0, Vector2(24, 24) + dir * 19.5, 2.4, gold)
+			_circle(img, 24, 24, 6.5, green)
+
+		"season_autumn":
+			_tri(img, Vector2(24, 7), Vector2(10, 29), Vector2(38, 29), Color(0.94, 0.44, 0.14))
+			_circle(img, 18, 26, 7.0, Color(0.96, 0.62, 0.16))
+			_circle(img, 30, 26, 7.0, Color(0.84, 0.26, 0.14))
+			_line(img, Vector2(24, 16), Vector2(24, 41), 2.0, wood_dk)
+
+		"season_winter":
+			for i in range(6):
+				var ang := float(i) * PI / 3.0
+				var dir := Vector2(cos(ang), sin(ang))
+				_line(img, Vector2(24, 24) - dir * 16.0, Vector2(24, 24) + dir * 16.0, 2.0, Color(0.76, 0.93, 1.0))
+			_circle(img, 24, 24, 4.5, Color(0.92, 0.98, 1.0))
 
 		"weather_rain":
 			_circle(img, 20, 20, 8.5, stone)
@@ -207,6 +273,30 @@ static func _draw_icon(img: Image, key: String) -> void:
 			_tri(img, Vector2(24, 9), Vector2(10, 34), Vector2(38, 34), gold)
 			_circle(img, 24, 36, 4.5, red)
 			_circle(img, 24, 9, 3.5, gold)
+
+		"btn_world":
+			_circle(img, 24, 24, 15.0, Color(0.18, 0.50, 0.84))
+			_circle(img, 20, 20, 6.5, green)
+			_circle(img, 30, 28, 5.5, green)
+			_circle(img, 24, 12, 3.5, cream)
+
+		"btn_dice":
+			_rect(img, 10, 10, 28, 28, cream)
+			_circle(img, 17, 17, 2.8, wood_dk)
+			_circle(img, 31, 17, 2.8, wood_dk)
+			_circle(img, 24, 24, 2.8, red)
+			_circle(img, 17, 31, 2.8, wood_dk)
+			_circle(img, 31, 31, 2.8, wood_dk)
+
+		"btn_accept":
+			_circle(img, 24, 24, 15.5, green_dk)
+			_line(img, Vector2(14, 25), Vector2(21, 32), 3.2, Color(0.55, 1.0, 0.62))
+			_line(img, Vector2(21, 32), Vector2(35, 16), 3.2, Color(0.55, 1.0, 0.62))
+
+		"btn_decline":
+			_circle(img, 24, 24, 15.5, Color(0.45, 0.14, 0.14))
+			_line(img, Vector2(16, 16), Vector2(32, 32), 3.0, red)
+			_line(img, Vector2(32, 16), Vector2(16, 32), 3.0, red)
 
 		"btn_save":
 			_rect(img, 10, 10, 28, 28, Color(0.24, 0.48, 0.78))
@@ -312,10 +402,39 @@ static func _draw_icon(img: Image, key: String) -> void:
 			_circle(img, 33, 26, 4.5, blue)
 			_circle(img, 24, 20, 2.5, gold)
 
+		"b_tavern":
+			_rect(img, 13, 17, 18, 23, wood)
+			_rect(img, 13, 20, 18, 3, steel)
+			_rect(img, 13, 33, 18, 3, steel)
+			_line(img, Vector2(31, 21), Vector2(37, 24), 2.5, wood_lt)
+			_line(img, Vector2(37, 24), Vector2(37, 31), 2.5, wood_lt)
+			_line(img, Vector2(37, 31), Vector2(31, 34), 2.5, wood_lt)
+			_circle(img, 18, 15, 5.0, cream)
+			_circle(img, 25, 14, 5.5, cream)
+
+		"b_wonder_beacon":
+			_rect(img, 15, 22, 18, 20, stone)
+			_rect(img, 12, 37, 24, 5, gold)
+			_tri(img, Vector2(24, 5), Vector2(14, 22), Vector2(34, 22), Color(1.0, 0.52, 0.14))
+			_circle(img, 24, 16, 5.5, gold)
+
 		"b_veg_garden":
 			_circle(img, 17, 28, 8.5, green)
 			_tri(img, Vector2(27, 16), Vector2(39, 19), Vector2(29, 39), Color(0.96, 0.50, 0.14))
 			_line(img, Vector2(33, 17), Vector2(35, 10), 2.2, green)
+
+		"b_windmill":
+			_tri(img, Vector2(24, 14), Vector2(16, 40), Vector2(32, 40), cream)
+			_line(img, Vector2(10, 8), Vector2(38, 34), 2.8, wood_lt)
+			_line(img, Vector2(38, 8), Vector2(10, 34), 2.8, wood_lt)
+			_circle(img, 24, 21, 3.5, wood_dk)
+
+		"b_bakery":
+			_rect(img, 10, 22, 28, 18, Color(0.76, 0.36, 0.24))
+			_circle(img, 24, 30, 7.5, Color(1.0, 0.56, 0.16))
+			_circle(img, 24, 15, 8.0, gold)
+			_line(img, Vector2(20, 12), Vector2(22, 17), 1.4, wood_dk)
+			_line(img, Vector2(26, 12), Vector2(28, 17), 1.4, wood_dk)
 
 		"b_lumber_hut", "order_chop":
 			_circle(img, 20, 17, 9.5, green)
@@ -341,20 +460,56 @@ static func _draw_icon(img: Image, key: String) -> void:
 			_tri(img, Vector2(31, 23), Vector2(39, 17), Vector2(39, 29), silver_col())
 			_line(img, Vector2(14, 8), Vector2(18, 22), 1.5, wood_lt)
 
-		"b_smithy":
+		"b_smithy", "tech_steel":
 			_rect(img, 10, 26, 26, 9, stone_dk)
 			_tri(img, Vector2(34, 26), Vector2(43, 29), Vector2(34, 34), stone_dk)
 			_rect(img, 16, 35, 14, 6, wood_dk)
 			_line(img, Vector2(18, 10), Vector2(29, 21), 2.5, wood_lt)
 			_rect(img, 25, 16, 9, 6, Color(1.0, 0.56, 0.16))
 
-		"b_wall":
+		"b_academy":
+			_rect(img, 9, 22, 14, 17, cream)
+			_rect(img, 25, 22, 14, 17, cream)
+			_line(img, Vector2(24, 21), Vector2(24, 40), 2.0, wood_dk)
+			_tri(img, Vector2(24, 6), Vector2(17, 17), Vector2(31, 17), cyan)
+			_circle(img, 24, 15, 4.0, cyan)
+
+		"tech_masonry", "b_wall":
 			_rect(img, 8, 20, 32, 18, stone_dk)
 			for bx in [8, 19, 31]:
 				_rect(img, bx, 12, 9, 9, stone)
 
+		"tech_agronomy":
+			_circle(img, 24, 24, 14.0, green_dk)
+			_line(img, Vector2(24, 37), Vector2(24, 11), 2.4, gold)
+			_circle(img, 19, 19, 4.0, gold)
+			_circle(img, 29, 23, 4.0, gold)
+
+		"tech_rune_arrows":
+			_line(img, Vector2(10, 38), Vector2(37, 11), 2.6, cyan)
+			_tri(img, Vector2(39, 9), Vector2(29, 11), Vector2(37, 19), cyan)
+			_circle(img, 24, 24, 4.5, gold)
+
+		"order_raid":
+			_circle(img, 24, 24, 14.5, Color(0.38, 0.10, 0.12))
+			_line(img, Vector2(12, 36), Vector2(36, 12), 2.6, steel)
+			_line(img, Vector2(12, 12), Vector2(36, 36), 2.6, steel)
+			_circle(img, 24, 24, 4.5, red)
+
+		"ev_merchant":
+			_rect(img, 10, 22, 28, 10, wood)
+			_circle(img, 24, 21, 12.0, cream)
+			_circle(img, 16, 35, 5.0, wood_dk)
+			_circle(img, 32, 35, 5.0, wood_dk)
+			_circle(img, 24, 20, 3.8, gold)
+
+		"ev_refugees":
+			_circle(img, 18, 16, 6.0, cream)
+			_tri(img, Vector2(18, 22), Vector2(8, 39), Vector2(28, 39), blue)
+			_circle(img, 31, 19, 5.0, cream)
+			_tri(img, Vector2(31, 24), Vector2(23, 39), Vector2(40, 39), green)
+
 		"b_gate":
-			# Twin stone gate pillars + overhead arch + double wooden gate doors
 			_rect(img, 7, 11, 9, 29, stone)
 			_rect(img, 32, 11, 9, 29, stone)
 			_rect(img, 7, 10, 34, 8, stone_dk)
@@ -364,7 +519,6 @@ static func _draw_icon(img: Image, key: String) -> void:
 			_circle(img, 27, 29, 1.8, gold)
 
 		"btn_upgrade":
-			# Radiant golden double upward chevron / star upgrade badge
 			_circle(img, 24, 24, 16.0, Color(0.18, 0.34, 0.22))
 			_tri(img, Vector2(24, 8), Vector2(11, 23), Vector2(37, 23), gold)
 			_rect(img, 19, 22, 10, 15, gold)
