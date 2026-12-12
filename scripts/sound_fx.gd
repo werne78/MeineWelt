@@ -9,12 +9,13 @@ var _rain_player: AudioStreamPlayer
 var _sounds: Dictionary = {}
 var _music_day: AudioStreamWAV
 var _music_night: AudioStreamWAV
+var _music_battle: AudioStreamWAV
 var _rain_loop: AudioStreamWAV
 
 var _next_idx: int = 0
 var _cooldowns: Dictionary = {}
 var _ambient_timer: float = 4.0
-var _playing_night_music: bool = false
+var _music_mode: int = 0 # 0 = day, 1 = night, 2 = battle
 
 var muted: bool = false
 var music_enabled: bool = true
@@ -40,6 +41,7 @@ func _ready() -> void:
 	_build_sfx_library()
 	_music_day = _compose_medieval_music(false)
 	_music_night = _compose_medieval_music(true)
+	_music_battle = _compose_battle_music()
 	_rain_loop = _synth_rain_loop(4.0)
 
 	_rain_player.stream = _rain_loop
@@ -53,23 +55,35 @@ func toggle_audio() -> bool:
 		_rain_player.stop()
 	else:
 		if music_enabled and _music_day != null:
-			_music_player.stream = _music_night if _playing_night_music else _music_day
-			_music_player.play()
+			_apply_music_stream(_music_mode)
 	return not muted
 
-func update_environment_audio(delta: float, is_night: bool, weather: int) -> void:
+func _apply_music_stream(mode: int) -> void:
+	if not music_enabled or DisplayServer.get_name() == "headless":
+		return
+	match mode:
+		2:
+			_music_player.stream = _music_battle
+			_music_player.volume_db = -13.5
+		1:
+			_music_player.stream = _music_night
+			_music_player.volume_db = -15.5
+		_:
+			_music_player.stream = _music_day
+			_music_player.volume_db = -14.5
+	_music_player.play()
+
+func update_environment_audio(delta: float, is_night: bool, weather: int, in_battle: bool = false) -> void:
 	if DisplayServer.get_name() == "headless" or muted:
 		return
 
 	for k in _cooldowns.keys():
 		_cooldowns[k] = maxf(0.0, float(_cooldowns[k]) - delta)
 
-	if is_night != _playing_night_music:
-		_playing_night_music = is_night
-		if music_enabled:
-			_music_player.stream = _music_night if is_night else _music_day
-			_music_player.volume_db = -15.5 if is_night else -14.5
-			_music_player.play()
+	var desired_mode := 2 if in_battle else (1 if is_night else 0)
+	if desired_mode != _music_mode:
+		_music_mode = desired_mode
+		_apply_music_stream(_music_mode)
 	elif music_enabled and not _music_player.playing:
 		_music_player.play()
 
@@ -89,7 +103,7 @@ func update_environment_audio(delta: float, is_night: bool, weather: int) -> voi
 	if _ambient_timer <= 0.0:
 		_ambient_timer = randf_range(4.5, 9.0)
 		if is_night:
-			play("owl" if randf() < 0.35 else "cricket", 0.08, -15.5)
+			play("owl" if randf() < 0.38 else "cricket", 0.08, -15.5)
 		else:
 			if weather == GameData.Weather.SUNNY:
 				play("bird" if randf() < 0.72 else "wind", 0.11, -14.5)
@@ -135,13 +149,13 @@ func _make_wav_mono(bytes: PackedByteArray) -> AudioStreamWAV:
 	return wav
 
 func _build_sfx_library() -> void:
-	# Refined physical-modeling medieval sound effects!
 	_sounds["click"] = _synth_wood_knock(780.0, 0.04, 0.28)
 	_sounds["place"] = _synth_wood_knock(215.0, 0.11, 0.44)
 	_sounds["hammer"] = _synth_wood_knock(340.0, 0.085, 0.40)
 	_sounds["chop"] = _synth_axe_chop()
 	_sounds["tree_fall"] = _synth_tree_fall()
 	_sounds["mine"] = _synth_metal_strike(1080.0, 0.18, 0.36)
+	_sounds["coin_trade"] = _synth_metal_strike(1860.0, 0.22, 0.36)
 	_sounds["sword_craft"] = _synth_anvil_double_ring()
 	_sounds["shovel"] = _synth_granular_rustle(230.0, 0.15, 0.34)
 	_sounds["harvest"] = _synth_granular_rustle(620.0, 0.16, 0.28)
@@ -149,10 +163,12 @@ func _build_sfx_library() -> void:
 	_sounds["eat"] = _synth_eat_crunch()
 	_sounds["sleep"] = _synth_chord([392.0, 329.63, 261.63], 0.34, 0.22)
 	_sounds["play"] = _synth_chord([587.33, 739.99, 880.0, 1174.66], 0.30, 0.28)
+	_sounds["magic_chime"] = _synth_chord([659.25, 987.77, 1318.5, 1567.98], 0.46, 0.32)
 	_sounds["sword_swing"] = _synth_whoosh(0.12, 0.30)
 	_sounds["hit"] = _synth_combat_clash()
 	_sounds["arrow"] = _synth_bow_twang()
 	_sounds["horn"] = _synth_war_horn()
+	_sounds["wolf_howl"] = _synth_wolf_howl()
 	_sounds["dawn"] = _synth_chord([440.0, 554.37, 659.25, 880.0], 0.65, 0.34)
 	_sounds["build_done"] = _synth_chord([392.0, 493.88, 587.33, 783.99], 0.38, 0.34)
 	_sounds["birth"] = _synth_chord([523.25, 659.25, 783.99, 1046.5], 0.44, 0.34)
@@ -163,8 +179,24 @@ func _build_sfx_library() -> void:
 	_sounds["wind"] = _synth_whoosh(0.65, 0.13)
 	_sounds["thunder"] = _synth_thunder()
 
+func _synth_wolf_howl() -> AudioStreamWAV:
+	var duration := 1.05
+	var count := int(SAMPLE_RATE * duration)
+	var bytes := PackedByteArray()
+	bytes.resize(count * 2)
+	var phase := 0.0
+	for i in range(count):
+		var t := float(i) / float(SAMPLE_RATE)
+		var tn := t / duration
+		var curve := sin(minf(1.0, tn * 2.2) * PI * 0.5) * (1.0 - maxf(0.0, tn - 0.55) * 0.45)
+		var f := lerpf(235.0, 445.0, curve) * (1.0 + sin(TAU * 5.2 * t) * 0.008)
+		phase += TAU * f / float(SAMPLE_RATE)
+		var env := sin(tn * PI)
+		var sig := (sin(phase) * 0.68 + sin(phase * 2.0) * 0.22 + sin(phase * 3.0) * 0.08) * env * 0.28
+		bytes.encode_s16(i * 2, clampi(int(sig * 32767.0), -32768, 32767))
+	return _make_wav_mono(bytes)
+
 func _synth_wood_knock(base_f: float, duration: float, amp: float) -> AudioStreamWAV:
-	# Resonant hollow wood body modes (1.0, 1.56, 2.38) + crisp impact transient
 	var count := int(SAMPLE_RATE * duration)
 	var bytes := PackedByteArray()
 	bytes.resize(count * 2)
@@ -209,7 +241,6 @@ func _synth_tree_fall() -> AudioStreamWAV:
 	for i in range(count):
 		var t := float(i) / float(SAMPLE_RATE)
 		lp = lp * 0.78 + rng.randf_range(-1.0, 1.0) * 0.22
-		# Creaking wood fibers -> leafy whoosh -> ground thud at 0.34s
 		var creak := sin(TAU * (190.0 - t * 180.0) * t + sin(TAU * 28.0 * t) * 1.5) * exp(-t * 5.0) * 0.25
 		var thud_t := maxf(0.0, t - 0.30)
 		var thud := (sin(TAU * 68.0 * thud_t) + lp * 0.9) * (exp(-thud_t * 16.0) if t >= 0.30 else 0.0) * 0.65
@@ -218,7 +249,6 @@ func _synth_tree_fall() -> AudioStreamWAV:
 	return _make_wav_mono(bytes)
 
 func _synth_metal_strike(base_f: float, duration: float, amp: float) -> AudioStreamWAV:
-	# Inharmonic steel/iron bell modes (1.0, 1.53, 2.19, 2.87)
 	var count := int(SAMPLE_RATE * duration)
 	var bytes := PackedByteArray()
 	bytes.resize(count * 2)
@@ -461,8 +491,70 @@ func _synth_rain_loop(duration: float) -> AudioStreamWAV:
 	wav.data = bytes
 	return wav
 
+func _compose_battle_music() -> AudioStreamWAV:
+	# 8-second driving medieval war-drum & Dorian siege ostinato loop
+	var duration := 8.0
+	var count := int(SAMPLE_RATE * duration)
+	var buf_l := PackedFloat32Array()
+	var buf_r := PackedFloat32Array()
+	buf_l.resize(count)
+	buf_r.resize(count)
+
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 5509
+	# War drums every 0.5s with syncopated rim hits
+	for beat in range(16):
+		var t0 := float(beat) * 0.5
+		var heavy := (beat % 2 == 0)
+		var s_idx := int(t0 * float(SAMPLE_RATE))
+		var d_len := int(0.34 * float(SAMPLE_RATE))
+		for k in range(d_len):
+			var idx_s := (s_idx + k) % count
+			var tk := float(k) / float(SAMPLE_RATE)
+			var df := lerpf(96.0 if heavy else 142.0, 52.0 if heavy else 78.0, minf(1.0, tk * 10.0))
+			var env := exp(-tk * (11.0 if heavy else 18.0))
+			var hit := (sin(TAU * df * tk) * 0.78 + rng.randf_range(-1.0, 1.0) * exp(-tk * 55.0) * 0.28) * env * (0.34 if heavy else 0.20)
+			buf_l[idx_s] += hit * (1.05 if heavy else 0.85)
+			buf_r[idx_s] += hit * (0.95 if heavy else 1.15)
+
+	# Dorian minor string/horn motif (D2 - F2 - G2 - A2 - Bb2 - A2)
+	var motif: Array = [
+		[0.0, 146.83, 0.9], [1.0, 146.83, 0.45], [1.5, 174.61, 0.45],
+		[2.0, 196.00, 0.9], [3.0, 220.00, 0.9],
+		[4.0, 146.83, 0.9], [5.0, 233.08, 0.9],
+		[6.0, 220.00, 0.9], [7.0, 164.81, 0.9]
+	]
+	for m in motif:
+		var s_i := int(float(m[0]) * float(SAMPLE_RATE))
+		var mf: float = float(m[1])
+		var mdur: float = float(m[2])
+		var mlen := int(mdur * float(SAMPLE_RATE))
+		for k in range(mlen):
+			var idx_s := (s_i + k) % count
+			var tk := float(k) / float(SAMPLE_RATE)
+			var tn := tk / mdur
+			var env := clampf(tk * 28.0, 0.0, 1.0) * pow(1.0 - tn, 0.65)
+			var sig := (sin(TAU * mf * tk) * 0.52 + sin(TAU * mf * 2.0 * tk) * 0.28 + sin(TAU * mf * 3.0 * tk) * 0.14) * env * 0.19
+			buf_l[idx_s] += sig * 0.95
+			buf_r[idx_s] += sig * 1.05
+
+	var bytes := PackedByteArray()
+	bytes.resize(count * 4)
+	for i in range(count):
+		bytes.encode_s16(i * 4, clampi(int(buf_l[i] * 0.68 * 32767.0), -32768, 32767))
+		bytes.encode_s16(i * 4 + 2, clampi(int(buf_r[i] * 0.68 * 32767.0), -32768, 32767))
+
+	var wav := AudioStreamWAV.new()
+	wav.format = AudioStreamWAV.FORMAT_16_BITS
+	wav.mix_rate = SAMPLE_RATE
+	wav.stereo = true
+	wav.loop_mode = AudioStreamWAV.LOOP_FORWARD
+	wav.loop_begin = 0
+	wav.loop_end = count
+	wav.data = bytes
+	return wav
+
 func _compose_medieval_music(night_mode: bool) -> AudioStreamWAV:
-	# Stereo 16-second medieval folk lute & wooden flute loop with warm room acoustics
 	var duration := 16.0
 	var count := int(SAMPLE_RATE * duration)
 	var buf_l := PackedFloat32Array()
@@ -537,7 +629,6 @@ func _compose_medieval_music(night_mode: bool) -> AudioStreamWAV:
 				buf_l[idx_s] += fsig * 0.92
 				buf_r[idx_s] += fsig * 1.08
 
-	# Stereo cross-echo reverb (180ms & 250ms)
 	var d1 := int(0.18 * float(SAMPLE_RATE))
 	var d2 := int(0.25 * float(SAMPLE_RATE))
 	var bytes := PackedByteArray()
