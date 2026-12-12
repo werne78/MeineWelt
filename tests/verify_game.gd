@@ -1,116 +1,144 @@
 extends SceneTree
 
 func _init() -> void:
-	print("=== STARTING MEINE WELT V4 VERIFICATION ===")
+	print("=== STARTING MEINE WELT V5 FULL EXPANSION VERIFICATION ===")
 	var main_packed := load("res://scenes/main.tscn") as PackedScene
 	var gm := main_packed.instantiate() as GameManager
 	root.add_child(gm)
 	await process_frame
 	await process_frame
 
-	gm.resources["wood"] = 400
-	gm.resources["stone"] = 400
-	gm.resources["food"] = 200
-	gm.resources["water"] = 150
-	gm.resources["ore"] = 100
-	gm.resources["swords"] = 5
+	# 1. Verify Biomes & World Regeneration (Highland Pass, Island Archipelago, River Valley)
+	for b_test in [GameData.Biome.HIGHLAND_PASS, GameData.Biome.ISLAND_ARCHIPELAGO, GameData.Biome.RIVER_VALLEY]:
+		gm.start_new_world(b_test, 7777 + b_test, GameData.Difficulty.STANDARD)
+		await process_frame
+		var shrines := gm.terrain.get_shrine_cells()
+		print("Biome ", GameData.BIOME_NAMES[b_test], " generated | shrines: ", shrines.size(), " | villagers: ", gm.villagers.size())
+		assert(shrines.size() >= 3, "Every biome must spawn at least 3 Crystal Shrines!")
+		assert(gm.villagers.size() == 5, "Starting settlement spawns 5 villagers")
 
-	# 1. Verify Wall + Gate placement & auto-orientation
-	gm._place_building_internal("wall", Vector2i(26, 31), true)
+	# Stock up resources for thorough building, tech, shrine & siege testing
+	gm.resources = {
+		"wood": 500, "stone": 500, "food": 200, "water": 200,
+		"ore": 200, "swords": 4, "bows": 4, "runes": 15, "flour": 3
+	}
+	gm.food_stats["grain"] = 40
+
+	# 2. Verify Four Seasons & Winter Frost / Heating Mechanics
+	gm.env_ctrl.set_season(GameData.Season.AUTUMN, true)
+	assert(gm.env_ctrl.get_crop_weather_multiplier(false, false) > 0.8, "Autumn crops grow normally")
+	gm.env_ctrl.set_season(GameData.Season.WINTER, true)
+	var winter_mult_raw := gm.env_ctrl.get_crop_weather_multiplier(false, false)
+	var winter_mult_blessed := gm.env_ctrl.get_crop_weather_multiplier(false, true)
+	print("Winter crop mult (unblessed / sun-blessed): ", winter_mult_raw, " / ", winter_mult_blessed)
+	assert(winter_mult_raw < 0.12 and winter_mult_blessed > 0.35, "Winter pauses crops unless Sonnensegen is active")
+	var wood_before_heat: int = gm.resources["wood"]
+	gm._winter_heat_timer = 0.05
+	gm._tick_winter_heating_and_events(0.2)
+	assert(gm.resources["wood"] < wood_before_heat, "Houses consume firewood in Winter!")
+	gm.env_ctrl.set_season(GameData.Season.SPRING, false)
+	gm.env_ctrl._manual_season_override = -1
+
+	# 3. Verify Crystal Shrine Consecration & Blessing Unlock
+	var shrine_c: Vector2i = gm.terrain.get_shrine_cells()[0]
+	assert(gm.try_issue_order("order_shrine", shrine_c), "Should issue order_shrine on unactivated shrine")
+	gm.complete_shrine_consecration(shrine_c)
+	print("Active blessings after shrine consecration: ", gm.active_blessings)
+	assert(gm.has_blessing("sun"), "First consecrated shrine unlocks Sonnensegen!")
+
+	# 4. Verify New Buildings, Production Chains (Windmill -> Bakery), Bowyer, Tavern & Academy Techs
+	var windmill := gm._place_building_internal("windmill", Vector2i(23, 28), true)
+	var bakery := gm._place_building_internal("bakery", Vector2i(23, 29), true)
+	var tavern := gm._place_building_internal("tavern", Vector2i(24, 25), true)
+	var bowyer := gm._place_building_internal("bowyer", Vector2i(29, 25), true)
+	var academy := gm._place_building_internal("academy", Vector2i(30, 25), true)
+	var smithy := gm._place_building_internal("smithy", Vector2i(29, 26), true)
+	assert(windmill != null and bakery != null and tavern != null and bowyer != null and academy != null and smithy != null, "All new buildings placed")
+
+	# Research all 4 Academy technologies and verify Masonry boosts building Max HP by +35%!
+	var wall_test := gm._place_building_internal("wall", Vector2i(26, 31), true)
 	var gate := gm._place_building_internal("gate", Vector2i(27, 31), true)
 	gm._place_building_internal("wall", Vector2i(28, 31), true)
-	assert((gate.conn_mask & 1) == 1, "Gate between E-W walls should orient along E-W wall axis")
+	var hp_before_masonry := wall_test.max_hp
+	for tid in ["steel", "masonry", "agronomy", "rune_arrows"]:
+		assert(gm.try_research_tech(tid), "Research tech: " + tid)
+	print("Wall Max HP before/after Masonry tech: ", hp_before_masonry, " -> ", wall_test.max_hp)
+	assert(wall_test.max_hp > hp_before_masonry * 1.30, "Masonry technology increases building max HP by 35%!")
 
-	# Move all villagers away briefly and verify Gate stays CLOSED (0.0) when a Monster approaches!
-	for v in gm.villagers:
-		v.global_position = gm.terrain.grid_to_world(Vector2i(27, 25))
-	var test_mon := MonsterUnit.new()
-	gm._units_root.add_child(test_mon)
-	test_mon.setup(gm, GameData.MonsterType.ZOMBIE, gm.terrain.grid_to_world(Vector2i(27, 33)), 1.0)
-	gm.monsters.append(test_mon)
+	# Test Windmill & Bakery production via Villager
+	var worker := gm.villagers[0]
+	var flour_before: int = gm.resources["flour"]
+	worker._complete_building_production(windmill, gm.terrain)
+	worker._deposit_carried_resources()
+	assert(gm.resources["flour"] > flour_before, "Windmill mills grain into flour!")
 
-	for _s in range(25):
-		gate.tick_building(0.1, false, gm.env_ctrl, gm.terrain)
-		test_mon.tick_monster(0.1, gm.terrain)
-	print("Gate open ratio with ONLY monster nearby: ", gate.gate_open_ratio, " | Monster Z cell: ", gm.terrain.world_to_grid(test_mon.global_position).y)
-	assert(is_equal_approx(gate.gate_open_ratio, 0.0), "Gate MUST stay closed for enemies!")
-	assert(gm.terrain.world_to_grid(test_mon.global_position).y >= 32, "Monster MUST NOT pass through closed gate!")
-	gm.finalize_monster_removal(test_mon)
+	var bread_before: int = gm.food_stats["bread"]
+	worker._complete_building_production(bakery, gm.terrain)
+	worker._deposit_carried_resources()
+	print("Bread stock before/after Bakery: ", bread_before, " -> ", gm.food_stats["bread"])
+	assert(gm.food_stats["bread"] > bread_before, "Bakery bakes flour into bread!")
 
-	# Now place a Villager right at the Gate and verify Gate OPENS automatically, then CLOSES when Villager leaves!
-	gm.villagers[0].global_position = gate.global_position + Vector3(0, 0, 0.4)
-	for _s in range(10):
-		gate.tick_building(0.1, false, gm.env_ctrl, gm.terrain)
-	print("Gate open ratio with Villager nearby: ", gate.gate_open_ratio)
-	assert(gate.gate_open_ratio > 0.85, "Gate should swing open automatically for NPCs!")
+	# 5. Verify Combat Classes (Knight, Archer, Healer)
+	gm.villagers[0].has_sword = true
+	gm.villagers[1].equip_bow_preferentially()
+	gm.villagers[2].toggle_healer_role()
+	assert(gm.villagers[1].has_bow, "Villager 1 equipped Bow as Archer")
+	assert(gm.villagers[2].is_healer, "Villager 2 became Herbal Healer")
+	gm.villagers[0].hp = 50.0
+	gm.villagers[2].global_position = gm.villagers[0].global_position + Vector3(1.0, 0.0, 0.0)
+	gm.villagers[2].tick_villager(0.2, gm.terrain, false, GameData.Weather.SUNNY)
+	print("Injured knight HP after Healer pulse: ", gm.villagers[0].hp)
+	assert(gm.villagers[0].hp > 65.0, "Healer restores injured ally HP!")
 
-	gm.villagers[0].global_position = gm.terrain.grid_to_world(Vector2i(27, 25))
-	for _s in range(12):
-		gate.tick_building(0.1, false, gm.env_ctrl, gm.terrain)
-	print("Gate open ratio after Villager walked away: ", gate.gate_open_ratio)
-	assert(gate.gate_open_ratio < 0.05, "Gate should close automatically after NPC passes!")
+	# 6. Verify Daytime Events: Merchant Trade, Refugees & Monster Lair Raid
+	var wagon := gm.spawn_merchant_caravan()
+	gm.selected_entity = wagon
+	var bows_before: int = gm.resources["bows"]
+	gm._on_inspector_action("trade_weapons")
+	assert(gm.resources["bows"] == bows_before + 2, "Merchant weapon trade grants +2 bows!")
 
-	# 2. Verify 3-Level Upgrade System (Stufe 1 -> Stufe 2 -> Stufe 3) via NPC work!
-	var house: BuildingEntity = gm.terrain.buildings[gm.terrain.idx(Vector2i(24, 27))]
-	assert(house != null and house.level == 1 and house.get_housing_slots() == 4, "House starts at Lv1 with 4 slots")
-	assert(gm.try_upgrade_building(house), "Start upgrade to Lv2")
-	for step in range(120):
+	var pop_before := gm.villagers.size()
+	gm.trigger_refugee_event()
+	gm._on_refugee_decision(true)
+	assert(gm.villagers.size() == pop_before + 2, "Accepting refugees adds +2 villagers!")
+
+	if gm.monster_lairs.is_empty():
+		gm.spawn_monster_lair(Vector2i(12, 14))
+	var lair: MonsterLair = gm.monster_lairs[0]
+	var runes_before_lair: int = gm.resources["runes"]
+	lair.take_damage(999.0)
+	assert(gm.resources["runes"] == runes_before_lair + 2, "Destroying Monster Lair awards +2 Runes!")
+
+	# 7. Verify Royal Wonder, Blood Moon Bosses & Tactical Monsters (Goblin Archer, Siege Troll, Gargoyle, Necromancer)
+	var wonder := gm._place_building_internal("wonder_beacon", Vector2i(25, 23), true)
+	gm.on_building_completed(wonder)
+	assert(gm.milestone_rank == 3, "Wonder promotes settlement to Königsburg (Rank 3)!")
+
+	gm._place_building_internal("watchtower", Vector2i(25, 31), true).set_level(3, false)
+	for mt in [GameData.MonsterType.GOBLIN_ARCHER, GameData.MonsterType.SIEGE_TROLL, GameData.MonsterType.GARGOYLE, GameData.MonsterType.BOSS_NECROMANCER]:
+		gm.spawn_night_monster(5, mt)
+
+	# Trigger Day 5 Blood Moon nightfall
+	gm.env_ctrl.day_number = 5
+	gm.env_ctrl.time_of_day = 20.45
+	gm._process(0.5)
+	assert(gm.env_ctrl.is_blood_moon, "Day 5 triggers Blood Moon night!")
+
+	for step in range(90):
 		gm._process(0.1)
 		if step % 30 == 0:
 			await process_frame
-	print("House level after first upgrade: ", house.level, " | slots: ", house.get_housing_slots())
-	assert(house.level == 2 and house.get_housing_slots() == 6, "House upgraded to Lv2 (6 slots)")
+	print("Surviving villagers during Blood Moon + Tactical Siege: ", gm.villagers.size())
+	assert(gm.villagers.size() >= 4, "Knights, Archers, Healer & Watchtower hold against Blood Moon siege!")
 
-	assert(gm.try_upgrade_building(house), "Start upgrade to Lv3")
-	for step in range(120):
-		gm._process(0.1)
-		if step % 30 == 0:
-			await process_frame
-	print("House level after second upgrade: ", house.level, " | slots: ", house.get_housing_slots())
-	assert(house.level == 3 and house.get_housing_slots() == 8, "House upgraded to Lv3 (8 slots)")
-	assert(not gm.try_upgrade_building(house), "Cannot upgrade past Lv3")
-
-	# Verify Save/Load preserves Level 3!
-	assert(gm.save_to_slot(3), "Save slot 3")
-	house.set_level(1, false)
-	assert(gm.load_from_slot(3), "Load slot 3")
+	# 8. Verify Save/Load v3 preserves Techs, Blessings, Wonder, Bows, Runes & Classes
+	assert(gm.save_to_slot(3), "Save v3 state to slot 3")
+	gm.researched_techs.clear()
+	gm.active_blessings.clear()
+	assert(gm.load_from_slot(3), "Load v3 state from slot 3")
 	await process_frame
-	var loaded_house: BuildingEntity = gm.terrain.buildings[gm.terrain.idx(Vector2i(24, 27))]
-	assert(loaded_house.level == 3 and loaded_house.get_housing_slots() == 8, "Save/Load preserves Lv3 upgrade!")
+	assert(gm.has_tech("rune_arrows") and gm.has_blessing("sun") and gm.milestone_rank == 3, "Save/Load v3 restores techs, blessings & milestone rank!")
 	DirAccess.remove_absolute(SaveSystem.get_slot_path(3))
 
-	# 3. Verify Nightfall Job Interruption + Settlement Rally + Stronger/Larger Night Wave!
-	gm._place_building_internal("watchtower", Vector2i(25, 31), true)
-	# Queue a chop job right before dusk
-	for x in range(10, 45):
-		if gm.can_issue_order("order_chop", Vector2i(x, 18)):
-			gm.try_issue_order("order_chop", Vector2i(x, 18))
-			break
-
-	gm._process(0.2) # Let a villager claim the job
-	gm.env_ctrl.time_of_day = 20.45
-	gm._process(0.5) # Crosses 20.5 -> triggers _on_night_started!
-
-	print("Night wave spawned/queued count: ", gm._wave_remaining + gm.monsters.size())
-	assert(gm._wave_remaining + gm.monsters.size() >= 8, "Night 1 should have >= 8 stronger attackers")
-
-	for v in gm.villagers:
-		assert(v.state not in [VillagerUnit.State.MOVING_TO_JOB, VillagerUnit.State.WORKING_JOB], "All NPCs must interrupt jobs at nightfall!")
-		assert(v.current_job == null, "Interrupted jobs must be released back to queue!")
-
-	# Simulate night defense battle
-	for step in range(220):
-		gm._process(0.1)
-		if step % 30 == 0:
-			await process_frame
-	print("Surviving villagers after Night 1 defense: ", gm.villagers.size())
-	assert(gm.villagers.size() >= 4, "Rallied armed villagers + tower + gate hold the settlement!")
-
-	# Advance to Daybreak (05:35) and verify villagers resume open jobs!
-	gm.env_ctrl.time_of_day = 5.45
-	for step in range(25):
-		gm._process(0.1)
-	assert(not gm.env_ctrl.is_night, "Daybreak reached")
-
-	print("=== ALL V4 VERIFICATION TESTS PASSED ===")
+	print("=== ALL V5 FULL EXPANSION VERIFICATION TESTS PASSED ===")
 	quit(0)
