@@ -13,6 +13,11 @@ var prop_nodes: Array = []
 var buildings: Array = [] # Building node or null
 var pending_jobs: Array = [] # Dictionary job or null
 var soil_tinted: PackedByteArray = PackedByteArray()
+var shrine_activated: Dictionary = {} # cell_idx (int) -> bool
+
+var current_biome: int = GameData.Biome.RIVER_VALLEY
+var world_seed: int = 4217
+var current_season: int = GameData.Season.SPRING
 
 var astar: AStar2D = AStar2D.new()
 var _chunk_meshes: Array[MeshInstance3D] = []
@@ -49,16 +54,81 @@ func _ready() -> void:
 	_setup_meadow_clutter()
 	_populate_shore_flora()
 	_rebuild_all_astar()
+	MeshFactory.update_seasonal_foliage(current_season)
 
 func _process(delta: float) -> void:
 	_sway_time += delta * 1.6
-	# Subtle breeze sway on trees
 	for i in range(prop_types.size()):
 		if prop_types[i] == "tree" and prop_nodes[i] != null:
 			var n: Node3D = prop_nodes[i]
 			var phase := float(i % 19) * 0.5
 			n.rotation_degrees.z = sin(_sway_time + phase) * 1.4
 			n.rotation_degrees.x = cos(_sway_time * 0.8 + phase) * 1.1
+		elif prop_types[i] == "shrine" and prop_nodes[i] != null and shrine_activated.get(i, false):
+			var sn: Node3D = prop_nodes[i]
+			var halo := sn.get_node_or_null("ShrineHalo") as Node3D
+			if halo != null:
+				halo.rotation_degrees.y += delta * 65.0
+
+func regenerate_world(new_biome: int, new_seed: int, season: int = GameData.Season.SPRING) -> void:
+	current_biome = new_biome
+	world_seed = new_seed
+	current_season = season
+	shrine_activated.clear()
+	for i in range(prop_nodes.size()):
+		if prop_nodes[i] != null:
+			prop_nodes[i].queue_free()
+			prop_nodes[i] = null
+		prop_types[i] = ""
+		buildings[i] = null
+		pending_jobs[i] = null
+		soil_tinted[i] = 0
+		heights[i] = 0.35
+
+	_generate_world()
+	for cz in range(CHUNKS_PER_SIDE):
+		for cx in range(CHUNKS_PER_SIDE):
+			_build_chunk_mesh(cx, cz)
+	MeshFactory.update_seasonal_foliage(current_season)
+	refresh_meadow_clutter()
+	_populate_shore_flora()
+	_rebuild_all_astar()
+
+func apply_season_visuals(new_season: int) -> void:
+	current_season = new_season
+	MeshFactory.update_seasonal_foliage(current_season)
+	for cz in range(CHUNKS_PER_SIDE):
+		for cx in range(CHUNKS_PER_SIDE):
+			_build_chunk_mesh(cx, cz)
+	refresh_meadow_clutter()
+
+func activate_shrine_at(cell: Vector2i) -> bool:
+	if not is_valid(cell):
+		return false
+	var i := idx(cell)
+	if prop_types[i] != "shrine" or shrine_activated.get(i, false):
+		return false
+	shrine_activated[i] = true
+	if prop_nodes[i] != null:
+		prop_nodes[i].queue_free()
+	var node := MeshFactory.create_crystal_shrine(true)
+	node.position = grid_to_world(cell)
+	_props_root.add_child(node)
+	prop_nodes[i] = node
+	return true
+
+func is_unactivated_shrine(cell: Vector2i) -> bool:
+	if not is_valid(cell):
+		return false
+	var i := idx(cell)
+	return prop_types[i] == "shrine" and not shrine_activated.get(i, false)
+
+func get_shrine_cells() -> Array[Vector2i]:
+	var out: Array[Vector2i] = []
+	for i in range(prop_types.size()):
+		if prop_types[i] == "shrine":
+			out.append(Vector2i(i % MAP_SIZE, i / MAP_SIZE))
+	return out
 
 func _setup_meadow_clutter() -> void:
 	if DisplayServer.get_name() == "headless":
@@ -85,20 +155,37 @@ func refresh_meadow_clutter() -> void:
 	if _clutter_mmi == null or _clutter_mmi.multimesh == null:
 		return
 	var rng := RandomNumberGenerator.new()
-	rng.seed = 88412
+	rng.seed = 88412 + world_seed
 	var xforms: Array[Transform3D] = []
 	var cols: Array[Color] = []
-	var flower_palette: Array[Color] = [
+
+	var palette: Array[Color] = [
 		Color(0.24, 0.56, 0.18), Color(0.28, 0.60, 0.22), Color(0.20, 0.50, 0.16),
 		Color(0.95, 0.82, 0.24), Color(0.94, 0.44, 0.58), Color(0.56, 0.72, 0.98)
 	]
+	var flower_chance := 0.24
+	if current_season == GameData.Season.SPRING:
+		flower_chance = 0.38
+	elif current_season == GameData.Season.AUTUMN:
+		palette = [
+			Color(0.58, 0.48, 0.18), Color(0.68, 0.44, 0.16), Color(0.46, 0.46, 0.18),
+			Color(0.92, 0.46, 0.14), Color(0.84, 0.26, 0.16), Color(0.95, 0.68, 0.18)
+		]
+		flower_chance = 0.34
+	elif current_season == GameData.Season.WINTER:
+		palette = [
+			Color(0.84, 0.90, 0.96), Color(0.76, 0.85, 0.93), Color(0.90, 0.95, 1.0),
+			Color(0.68, 0.78, 0.88), Color(0.88, 0.93, 0.98), Color(0.74, 0.82, 0.90)
+		]
+		flower_chance = 0.12
+
 	for z in range(1, MAP_SIZE - 1):
 		for x in range(1, MAP_SIZE - 1):
 			var i := z * MAP_SIZE + x
 			var h := heights[i]
 			if h < 0.14 or h > 1.25 or buildings[i] != null:
 				continue
-			var count_on_tile := rng.randi_range(0, 2)
+			var count_on_tile := rng.randi_range(0, 1 if current_season == GameData.Season.WINTER else 2)
 			for _k in range(count_on_tile):
 				var w := grid_to_world(Vector2i(x, z))
 				w.x += rng.randf_range(-0.75, 0.75)
@@ -106,8 +193,8 @@ func refresh_meadow_clutter() -> void:
 				w.y = h + 0.08
 				var basis_t := Basis.from_euler(Vector3(0.0, rng.randf() * TAU, 0.0)).scaled(Vector3.ONE * rng.randf_range(0.75, 1.35))
 				xforms.append(Transform3D(basis_t, w))
-				var is_fl := rng.randf() < 0.18
-				cols.append(flower_palette[rng.randi_range(3, 5) if is_fl else rng.randi_range(0, 2)])
+				var is_fl := rng.randf() < flower_chance
+				cols.append(palette[rng.randi_range(3, 5) if is_fl else rng.randi_range(0, 2)])
 
 	var mm := _clutter_mmi.multimesh
 	mm.instance_count = xforms.size()
@@ -115,7 +202,14 @@ func refresh_meadow_clutter() -> void:
 		mm.set_instance_transform(idx_m, xforms[idx_m])
 		mm.set_instance_color(idx_m, cols[idx_m])
 
-func rebuild_all_from_loaded_state(h_arr: Array, s_arr: Array, loaded_props: Array) -> void:
+func rebuild_all_from_loaded_state(h_arr: Array, s_arr: Array, loaded_props: Array, active_shrine_indices: Array = [], p_biome: int = GameData.Biome.RIVER_VALLEY, p_seed: int = 4217, p_season: int = GameData.Season.SPRING) -> void:
+	current_biome = p_biome
+	world_seed = p_seed
+	current_season = p_season
+	shrine_activated.clear()
+	for si in active_shrine_indices:
+		shrine_activated[int(si)] = true
+
 	for i in range(mini(h_arr.size(), heights.size())):
 		heights[i] = float(h_arr[i])
 	for i in range(mini(s_arr.size(), soil_tinted.size())):
@@ -134,6 +228,7 @@ func rebuild_all_from_loaded_state(h_arr: Array, s_arr: Array, loaded_props: Arr
 		var cell := Vector2i(cell_i % MAP_SIZE, cell_i / MAP_SIZE)
 		_spawn_prop(cell, p_t, cell_i * 17 + 3)
 
+	MeshFactory.update_seasonal_foliage(current_season)
 	for cz in range(CHUNKS_PER_SIDE):
 		for cx in range(CHUNKS_PER_SIDE):
 			_build_chunk_mesh(cx, cz)
@@ -147,7 +242,7 @@ func _populate_shore_flora() -> void:
 	for ch in _shore_flora_root.get_children():
 		ch.queue_free()
 	var rng := RandomNumberGenerator.new()
-	rng.seed = 55109
+	rng.seed = 55109 + world_seed
 	for z in range(2, MAP_SIZE - 2):
 		for x in range(2, MAP_SIZE - 2):
 			var c := Vector2i(x, z)
@@ -246,7 +341,6 @@ func sample_height_at_world(wx: float, wz: float) -> float:
 func raycast_ground(origin: Vector3, dir: Vector3) -> Vector3:
 	if dir.y >= -0.01:
 		return Vector3.ZERO
-	# March between y = 4.5 and y = -1.5 to accurately intersect elevated hills & riverbeds
 	var t_min := maxf(0.1, (4.5 - origin.y) / dir.y)
 	var t_max := maxf(t_min + 0.5, (-1.5 - origin.y) / dir.y)
 	var steps := 28
@@ -272,12 +366,12 @@ func raycast_ground(origin: Vector3, dir: Vector3) -> Vector3:
 
 func _generate_world() -> void:
 	var noise := FastNoiseLite.new()
-	noise.seed = 4217
+	noise.seed = world_seed
 	noise.frequency = 0.055
 	noise.fractal_octaves = 3
 
 	var detail_noise := FastNoiseLite.new()
-	detail_noise.seed = 9103
+	detail_noise.seed = world_seed + 4886
 	detail_noise.frequency = 0.13
 
 	var center := Vector2(float(MAP_SIZE) * 0.5, float(MAP_SIZE) * 0.5)
@@ -288,41 +382,69 @@ func _generate_world() -> void:
 			var dist_center := pos2.distance_to(center)
 			var n := noise.get_noise_2d(float(x), float(z))
 			var d := detail_noise.get_noise_2d(float(x), float(z))
-
-			# Base rolling meadow + outer hills
 			var h := 0.36 + n * 0.65 + d * 0.16
-			if dist_center > 19.0:
-				h += (dist_center - 19.0) * 0.11
 
-			# Flatten central village starting clearing around (28, 28)
-			if dist_center < 8.5:
-				var flat_blend := clampf((dist_center - 4.0) / 4.5, 0.0, 1.0)
-				h = lerpf(0.38, h, flat_blend)
+			match current_biome:
+				GameData.Biome.RIVER_VALLEY:
+					if dist_center > 19.0:
+						h += (dist_center - 19.0) * 0.11
+					if dist_center < 8.5:
+						var flat_blend := clampf((dist_center - 4.0) / 4.5, 0.0, 1.0)
+						h = lerpf(0.38, h, flat_blend)
 
-			# Winding river running roughly from West-NorthWest to South-East, curving south of town center
-			var river_target_z := 35.5 + sin(float(x) * 0.13) * 3.8
-			var dist_river := absf(float(z) - river_target_z)
-			# Scenic lake widening on the eastern side (x ~ 37..44, z ~ 31..39)
-			var dist_lake := pos2.distance_to(Vector2(40.0, 35.0))
-			var water_carve := 0.0
-			if dist_river < 2.6:
-				water_carve = maxf(water_carve, (2.6 - dist_river) / 2.6)
-			if dist_lake < 4.6:
-				water_carve = maxf(water_carve, (4.6 - dist_lake) / 4.6)
+					var river_target_z := 35.5 + sin(float(x) * 0.13) * 3.8
+					var dist_river := absf(float(z) - river_target_z)
+					var dist_lake := pos2.distance_to(Vector2(40.0, 35.0))
+					var water_carve := 0.0
+					if dist_river < 2.6:
+						water_carve = maxf(water_carve, (2.6 - dist_river) / 2.6)
+					if dist_lake < 4.6:
+						water_carve = maxf(water_carve, (4.6 - dist_lake) / 4.6)
+					if water_carve > 0.0:
+						h = lerpf(h, -0.78, pow(water_carve, 0.75))
 
-			if water_carve > 0.0:
-				h = lerpf(h, -0.78, pow(water_carve, 0.75))
+					var dist_quarry := pos2.distance_to(Vector2(29.0, 13.0))
+					if dist_quarry < 6.5:
+						h += (6.5 - dist_quarry) * 0.24
 
-			# Northern rocky quarry ridge for abundant stone & iron ore
-			var dist_quarry := pos2.distance_to(Vector2(29.0, 13.0))
-			if dist_quarry < 6.5:
-				h += (6.5 - dist_quarry) * 0.24
+				GameData.Biome.HIGHLAND_PASS:
+					# Narrow defensive canyon passes N/S & E/W with towering rocky flanks
+					var pass_ns := absf(float(x) - (28.0 + sin(float(z) * 0.11) * 3.2))
+					var pass_ew := absf(float(z) - (28.0 + cos(float(x) * 0.11) * 2.8))
+					var pass_dist := minf(pass_ns, pass_ew)
+					if dist_center > 10.5 and pass_dist > 5.0:
+						h += minf(2.4, (pass_dist - 5.0) * 0.30)
+					if dist_center < 9.2:
+						h = lerpf(0.42, h, clampf((dist_center - 4.5) / 4.7, 0.0, 1.0))
+					# Clear alpine spring lake to the south-east of the keep
+					var dist_spring := pos2.distance_to(Vector2(35.0, 34.0))
+					if dist_spring < 4.2:
+						h = lerpf(h, -0.72, pow((4.2 - dist_spring) / 4.2, 0.8))
+
+				GameData.Biome.ISLAND_ARCHIPELAGO:
+					# Central homeland island + 4 outer resource islands + narrow land causeways/channels
+					h = -0.72 + n * 0.32
+					var islands: Array[Vector3] = [
+						Vector3(28.0, 28.0, 10.8),
+						Vector3(14.0, 15.0, 8.2),
+						Vector3(42.0, 15.0, 8.0),
+						Vector3(14.0, 41.0, 8.4),
+						Vector3(42.0, 41.0, 8.2),
+						Vector3(28.0, 13.0, 5.8),
+						Vector3(28.0, 43.0, 5.8)
+					]
+					for isl in islands:
+						var di := pos2.distance_to(Vector2(isl.x, isl.y))
+						if di < isl.z:
+							var lift := pow(1.0 - (di / isl.z), 0.65)
+							h = maxf(h, -0.45 + lift * (1.28 + d * 0.25))
+					if dist_center < 7.5:
+						h = lerpf(0.38, h, clampf((dist_center - 4.2) / 3.3, 0.0, 1.0))
 
 			heights[z * MAP_SIZE + x] = clampf(h, -1.1, 3.2)
 
-	# Populate trees, rocks, iron ore veins, fish spots, and crystal shrines
 	var rng := RandomNumberGenerator.new()
-	rng.seed = 202611
+	rng.seed = 202611 + world_seed
 	var shrines_placed := 0
 
 	for z in range(2, MAP_SIZE - 2):
@@ -330,31 +452,48 @@ func _generate_world() -> void:
 			var c := Vector2i(x, z)
 			var dist_c := Vector2(x, z).distance_to(center)
 			if dist_c < 5.5:
-				continue # Keep immediate starting plaza clear
+				continue
 			var h := get_height(c)
 			if h < -0.25:
-				# Deep water -> chance for fish spot
 				if rng.randf() < 0.085:
 					_spawn_prop(c, "fish", rng.randi())
 				continue
 			if h < 0.12:
-				continue # Keep sandy shores walkable for bridges & docks!
+				continue
 
 			var forest_val := detail_noise.get_noise_2d(float(x) * 1.4, float(z) * 1.4)
-			if h > 1.15:
-				if shrines_placed < 3 and h > 1.75 and rng.randf() < 0.05:
+			if h > 1.12 and h < 2.25:
+				if shrines_placed < 3 and dist_c > 11.0 and dist_c < 23.0 and rng.randf() < 0.065:
 					_spawn_prop(c, "shrine", shrines_placed)
 					shrines_placed += 1
-				elif rng.randf() < 0.22:
+				elif rng.randf() < 0.24:
 					_spawn_prop(c, "ore", rng.randi())
-				elif rng.randf() < 0.18:
+				elif rng.randf() < 0.19:
 					_spawn_prop(c, "stone", rng.randi())
-			else:
-				# Guarantee accessible stone & ore near starting town (dist 7..14) as well
-				if dist_c >= 7.0 and dist_c <= 14.0 and rng.randf() < 0.045:
-					_spawn_prop(c, "ore" if rng.randf() < 0.42 else "stone", rng.randi())
-				elif (forest_val > 0.06 or dist_c > 16.0) and rng.randf() < 0.28:
+			elif h <= 1.12:
+				if dist_c >= 7.0 and dist_c <= 14.0 and rng.randf() < 0.048:
+					_spawn_prop(c, "ore" if rng.randf() < 0.45 else "stone", rng.randi())
+				elif (forest_val > 0.05 or dist_c > 15.0) and rng.randf() < 0.28:
 					_spawn_prop(c, "tree", rng.randi())
+
+	# Guarantee 3 Crystal Shrines exist on walkable hills across all seeds/biomes!
+	var fallback_shrines: Array[Vector2i] = [Vector2i(17, 17), Vector2i(39, 18), Vector2i(18, 39)]
+	for fc in fallback_shrines:
+		if shrines_placed >= 3:
+			break
+		var best_c := _nearest_dry_land(fc, 6)
+		if best_c.x >= 0 and prop_types[idx(best_c)] != "shrine":
+			_spawn_prop(best_c, "shrine", shrines_placed)
+			shrines_placed += 1
+
+func _nearest_dry_land(center_c: Vector2i, max_r: int) -> Vector2i:
+	for r in range(max_r + 1):
+		for dz in range(-r, r + 1):
+			for dx in range(-r, r + 1):
+				var c := center_c + Vector2i(dx, dz)
+				if is_valid(c) and not is_water(c) and get_height(c) > 0.20 and get_height(c) < 2.15:
+					return c
+	return Vector2i(-1, -1)
 
 func _spawn_prop(cell: Vector2i, p_type: String, variant: int) -> void:
 	var i := idx(cell)
@@ -377,7 +516,7 @@ func _spawn_prop(cell: Vector2i, p_type: String, variant: int) -> void:
 		"fish":
 			node = MeshFactory.create_fish_spot()
 		"shrine":
-			node = MeshFactory.create_crystal_shrine()
+			node = MeshFactory.create_crystal_shrine(shrine_activated.get(i, false))
 	if node != null:
 		node.position = grid_to_world(cell)
 		if p_type == "fish":
@@ -409,17 +548,17 @@ func apply_terraform(cell: Vector2i, mode: String) -> void:
 	if not is_valid(cell):
 		return
 	var i := idx(cell)
-	if prop_types[i] != "":
+	if prop_types[i] != "" and prop_types[i] != "shrine":
 		remove_prop(cell)
 	if mode == "raise":
 		if heights[i] < 0.0:
-			heights[i] = 0.34 # Fill water up into solid buildable land!
+			heights[i] = 0.34
 		else:
 			heights[i] = clampf(heights[i] + 0.42, -1.1, 3.0)
 		soil_tinted[i] = 0
 	elif mode == "lower":
 		if heights[i] > 0.0 and heights[i] <= 0.48:
-			heights[i] = -0.62 # Dig moat / water channel!
+			heights[i] = -0.62
 		else:
 			heights[i] = clampf(heights[i] - 0.45, -1.1, 3.0)
 		soil_tinted[i] = 0
@@ -442,9 +581,9 @@ func _create_chunks() -> void:
 		for cx in range(CHUNKS_PER_SIDE):
 			var mi := MeshInstance3D.new()
 			mi.material_override = _terrain_mat
-			add_child(mi)
 			_chunk_meshes.append(mi)
 			_build_chunk_mesh(cx, cz)
+			add_child(mi)
 
 func _rebuild_chunks_near(cell: Vector2i) -> void:
 	var cx0 := clampi((cell.x - 1) / CHUNK_SIZE, 0, CHUNKS_PER_SIDE - 1)
@@ -469,20 +608,35 @@ func _corner_height(vx: int, vz: int) -> float:
 
 func _tile_color(x: int, z: int, h: float) -> Color:
 	var n := _color_noise.get_noise_2d(float(x), float(z)) * 0.045 if _color_noise != null else 0.0
-	if soil_tinted[z * MAP_SIZE + x] == 1:
-		return Color(0.28 + n, 0.55 + n, 0.21)
 	if h < -0.35:
 		return Color(0.18, 0.26, 0.33)
 	elif h < 0.12:
+		if current_season == GameData.Season.WINTER:
+			return Color(0.76 + n, 0.82 + n, 0.88)
 		return Color(0.76 + n, 0.68 + n, 0.45)
-	elif h < 1.15:
+
+	if current_season == GameData.Season.WINTER:
+		if h < 1.35:
+			return Color(0.86 + n, 0.90 + n, 0.95)
+		elif h < 2.05:
+			return Color(0.62 + n, 0.67 + n, 0.74)
+		return Color(0.92 + n, 0.95 + n, 0.99)
+
+	if soil_tinted[z * MAP_SIZE + x] == 1:
+		return Color(0.28 + n, 0.55 + n, 0.21)
+
+	if h < 1.15:
 		var t := clampf((h - 0.12) / 1.03, 0.0, 1.0)
 		var forest_tint := -0.035 if prop_types[z * MAP_SIZE + x] == "tree" else 0.0
+		if current_season == GameData.Season.AUTUMN:
+			return Color(0.46 + n + forest_tint, 0.47 + n + forest_tint, 0.18).lerp(Color(0.58 + n, 0.44 + n, 0.19), t)
+		elif current_season == GameData.Season.SPRING:
+			return Color(0.23 + n + forest_tint, 0.56 + n + forest_tint, 0.20).lerp(Color(0.32 + n, 0.52 + n, 0.22), t)
 		return Color(0.22 + n + forest_tint, 0.49 + n + forest_tint, 0.18).lerp(Color(0.31 + n, 0.46 + n, 0.21), t)
 	elif h < 2.05:
 		return Color(0.46 + n, 0.48 + n, 0.45)
 	else:
-		return Color(0.70 + n, 0.73 + n, 0.76)
+		return Color(0.74 + n, 0.77 + n, 0.80)
 
 func _build_chunk_mesh(cx: int, cz: int) -> void:
 	var st := SurfaceTool.new()
@@ -504,13 +658,11 @@ func _build_chunk_mesh(cx: int, cz: int) -> void:
 			var z0 := (float(z) - half_map) * TILE_SIZE
 			var z1 := z0 + TILE_SIZE
 
-			# Outer shared corners
 			var c00 := Vector3(x0, _corner_height(x, z), z0)
 			var c10 := Vector3(x1, _corner_height(x + 1, z), z0)
 			var c11 := Vector3(x1, _corner_height(x + 1, z + 1), z1)
 			var c01 := Vector3(x0, _corner_height(x, z + 1), z1)
 
-			# Inner flat terrace top so buildings & roads sit perfectly level
 			var i00 := Vector3(x0 + inset, h, z0 + inset)
 			var i10 := Vector3(x1 - inset, h, z0 + inset)
 			var i11 := Vector3(x1 - inset, h, z1 - inset)
@@ -608,12 +760,13 @@ func get_tile_move_speed_mult(cell: Vector2i) -> float:
 			return 1.45 if lv == 1 else (1.70 if lv == 2 else 1.95)
 		elif b.b_type == "gate":
 			return 1.35
-	return 1.0
+	return 0.90 if current_season == GameData.Season.WINTER else 1.0
 
 func _rebuild_all_astar() -> void:
 	astar.clear()
 	var total := MAP_SIZE * MAP_SIZE
-	astar.reserve_space(total)
+	if astar.get_point_capacity() < total:
+		astar.reserve_space(total)
 	for z in range(MAP_SIZE):
 		for x in range(MAP_SIZE):
 			var id := z * MAP_SIZE + x

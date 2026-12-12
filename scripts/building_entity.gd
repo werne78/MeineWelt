@@ -27,12 +27,16 @@ var tower_cooldown: float = 0.0
 var well_trickle_timer: float = 0.0
 var gate_open_ratio: float = 0.0
 var _pulse_t: float = 0.0
+var _anim_t: float = 0.0
 
 var visual_root: Node3D = null
 var scaffold_root: Node3D = null
 var crops_node: Node3D = null
 var _gate_door_l: Node3D = null
 var _gate_door_r: Node3D = null
+var _sail_pivot: Node3D = null
+var _water_wheel: Node3D = null
+var _rune_crystal: Node3D = null
 var _hp_bar: Dictionary = {}
 var conn_mask: int = -1
 
@@ -50,7 +54,14 @@ func setup(p_game: Node, p_type: String, p_cell: Vector2i, instant: bool = false
 	visual_root = MeshFactory.create_building_visual(b_type, level)
 	add_child(visual_root)
 	_cache_subnodes()
-	_hp_bar = MeshFactory.add_hp_bar(self, 2.55 if b_type != "watchtower" else 4.35, 1.05)
+	var hp_y := 2.55
+	if b_type == "watchtower":
+		hp_y = 4.35
+	elif b_type == "wonder_beacon":
+		hp_y = 5.45
+	elif b_type == "academy":
+		hp_y = 3.55
+	_hp_bar = MeshFactory.add_hp_bar(self, hp_y, 1.45 if grid_size.x > 1 else 1.05)
 
 	if instant:
 		is_built = true
@@ -68,12 +79,23 @@ func setup(p_game: Node, p_type: String, p_cell: Vector2i, instant: bool = false
 func _calc_max_hp_for_level(lv: int) -> float:
 	var base_hp: float = float(GameData.BUILDINGS[b_type].get("hp", 150.0))
 	var mult := 1.0 if lv == 1 else (1.50 if lv == 2 else 2.15)
-	return round(base_hp * mult)
+	var tech_mult := 1.35 if (game != null and game.has_tech("masonry")) else 1.0
+	return round(base_hp * mult * tech_mult)
+
+func refresh_tech_bonuses() -> void:
+	var old_max := max_hp
+	max_hp = _calc_max_hp_for_level(level)
+	if max_hp > old_max and is_built:
+		hp = minf(max_hp, hp + (max_hp - old_max))
+	MeshFactory.update_hp_bar(_hp_bar, hp, max_hp)
 
 func _cache_subnodes() -> void:
 	crops_node = visual_root.get_node_or_null("CropsRoot") if visual_root != null else null
 	_gate_door_l = visual_root.get_node_or_null("GateDoorL") if visual_root != null else null
 	_gate_door_r = visual_root.get_node_or_null("GateDoorR") if visual_root != null else null
+	_sail_pivot = visual_root.get_node_or_null("SailPivot") if visual_root != null else null
+	_water_wheel = visual_root.get_node_or_null("WaterWheel") if visual_root != null else null
+	_rune_crystal = visual_root.get_node_or_null("RuneCrystal") if visual_root != null else null
 	_apply_gate_door_angles()
 
 func _apply_gate_door_angles() -> void:
@@ -100,9 +122,16 @@ func get_storage_bonus() -> int:
 	return int(round(float(base_s) * mult))
 
 func get_happiness_aura() -> float:
-	if not is_built or b_type != "garden":
+	if not is_built:
 		return 0.0
-	return 0.0 if level == 1 else (3.0 if level == 2 else 6.0)
+	match b_type:
+		"garden":
+			return 0.0 if level == 1 else (3.0 if level == 2 else 6.0)
+		"tavern":
+			return 4.0 if level == 1 else (8.0 if level == 2 else 12.0)
+		"wonder_beacon":
+			return 12.0 if level == 1 else (18.0 if level == 2 else 25.0)
+	return 0.0
 
 func pulse_construction() -> void:
 	_pulse_t = 1.0
@@ -122,6 +151,7 @@ func apply_build_work(amount: float) -> bool:
 func complete_building() -> void:
 	is_built = true
 	build_progress = build_required
+	max_hp = _calc_max_hp_for_level(level)
 	hp = max_hp
 	visual_root.scale = Vector3.ONE
 	if scaffold_root != null:
@@ -277,6 +307,7 @@ func _links_road(terrain: TerrainMap, c: Vector2i) -> bool:
 	return nb != null and nb.b_type not in ["wall"]
 
 func tick_building(delta: float, is_night: bool, weather_ctrl: WorldEnvironmentController, terrain: TerrainMap) -> void:
+	_anim_t += delta
 	if _pulse_t > 0.0:
 		_pulse_t = maxf(0.0, _pulse_t - delta * 5.0)
 		if scaffold_root != null:
@@ -284,11 +315,23 @@ func tick_building(delta: float, is_night: bool, weather_ctrl: WorldEnvironmentC
 			scaffold_root.scale = Vector3(sc, 1.0, sc)
 
 	if is_built:
+		# Steinhaut Blessing gently regenerates damaged buildings
+		if hp < max_hp and game != null and game.has_blessing("stone"):
+			hp = minf(max_hp, hp + delta * 2.4)
 		MeshFactory.update_hp_bar(_hp_bar, hp, max_hp)
 	else:
 		return
 
-	# Automatic Gate: Opens ONLY when friendly NPCs approach; stays shut for monsters!
+	# Animated 3D building parts (Windmill Sails, River Waterwheel, Academy Rune Crystal)
+	if _sail_pivot != null:
+		var wind_mult := 1.45 if weather_ctrl.current_weather == GameData.Weather.STORM else 1.0
+		_sail_pivot.rotation_degrees.z -= delta * (68.0 + float(level - 1) * 14.0) * wind_mult
+	if _water_wheel != null:
+		_water_wheel.rotation_degrees.x += delta * 72.0
+	if _rune_crystal != null:
+		_rune_crystal.rotation_degrees.y += delta * 85.0
+		_rune_crystal.position.y = 2.95 + sin(_anim_t * 2.4) * 0.11
+
 	if b_type == "gate":
 		var npc_near := false
 		if game != null:
@@ -306,7 +349,8 @@ func tick_building(delta: float, is_night: bool, weather_ctrl: WorldEnvironmentC
 	if b_type in ["wheat_field", "veg_garden"] and not ready_to_harvest:
 		var is_veg := (b_type == "veg_garden")
 		var day_mult := 0.22 if is_night else 1.0
-		var weather_mult := weather_ctrl.get_crop_weather_multiplier(is_veg)
+		var sun_bless: bool = (game != null and game.has_blessing("sun"))
+		var weather_mult := weather_ctrl.get_crop_weather_multiplier(is_veg, sun_bless)
 		var water_bonus := 1.35 if (terrain.has_nearby_well(grid_pos, 5) or terrain.has_adjacent_water(grid_pos)) else 1.0
 		var lv_speed_mult := 1.0 + float(level - 1) * 0.28
 		var base_speed := 0.048 if is_veg else 0.036
@@ -330,8 +374,9 @@ func tick_building(delta: float, is_night: bool, weather_ctrl: WorldEnvironmentC
 			var target = game.find_nearest_monster(global_position, rng_dist)
 			if target != null:
 				tower_cooldown = 1.15 - float(level - 1) * 0.22
-				var dmg := 20.0 + float(level - 1) * 11.0 + (5.0 if game.villagers.size() >= 5 else 0.0)
-				game.spawn_arrow_projectile(global_position + Vector3(0.0, 2.95, 0.0), target, dmg)
+				var rune_arr: bool = game.has_tech("rune_arrows")
+				var dmg := (20.0 + float(level - 1) * 11.0 + (5.0 if game.villagers.size() >= 5 else 0.0)) * (1.30 if rune_arr else 1.0)
+				game.spawn_arrow_projectile(global_position + Vector3(0.0, 2.95, 0.0), target, dmg, true, rune_arr)
 
 func _update_crop_visual() -> void:
 	if crops_node != null:
@@ -341,11 +386,12 @@ func harvest_crops() -> Dictionary:
 	ready_to_harvest = false
 	crop_growth = 0.12
 	_update_crop_visual()
+	var agro_mult := 1.30 if (game != null and game.has_tech("agronomy")) else 1.0
 	if b_type == "veg_garden":
 		var amt_v := 6 if level == 1 else (9 if level == 2 else 13)
-		return {"resource": "food", "amount": amt_v, "subtype": "veggies"}
+		return {"resource": "food", "amount": int(round(float(amt_v) * agro_mult)), "subtype": "veggies"}
 	var amt_w := 8 if level == 1 else (12 if level == 2 else 16)
-	return {"resource": "food", "amount": amt_w, "subtype": "grain"}
+	return {"resource": "food", "amount": int(round(float(amt_w) * agro_mult)), "subtype": "grain"}
 
 func switch_crop_type(new_type: String) -> void:
 	if new_type not in ["wheat_field", "veg_garden"] or new_type == b_type:
@@ -361,7 +407,10 @@ func switch_crop_type(new_type: String) -> void:
 	_update_crop_visual()
 
 func take_damage(amount: float) -> void:
-	hp -= amount
+	var final_dmg := amount
+	if game != null and game.has_blessing("stone") and b_type in ["wall", "gate", "watchtower"]:
+		final_dmg *= 0.75
+	hp -= final_dmg
 	MeshFactory.update_hp_bar(_hp_bar, hp, max_hp)
 	if hp <= 0.0 and game != null:
 		game.destroy_building(self)
@@ -392,9 +441,22 @@ func get_inspector_text() -> String:
 			lines.append("Torstatus: %s (Blockiert Monster)" % ("Offen für Siedler" if gate_open_ratio > 0.3 else "Geschlossen"))
 		elif b_type in ["wheat_field", "veg_garden"]:
 			var crop_label := "Gemüse" if b_type == "veg_garden" else "Getreide"
-			lines.append("Anbau: %s (%d%%)" % [crop_label, int(crop_growth * 100.0)])
+			var frost_note := " [Winterruhe]" if (game != null and game.env_ctrl.current_season == GameData.Season.WINTER and not game.has_blessing("sun")) else ""
+			lines.append("Anbau: %s (%d%%)%s" % [crop_label, int(crop_growth * 100.0), frost_note])
+		elif b_type == "windmill":
+			var fl_stock: int = game.resources.get("flour", 0) if game != null else 0
+			lines.append("Mühlwerk: %s | Mehl im Lager: %d" % ["Aktiv" if auto_craft_swords else "Pausiert", fl_stock])
+		elif b_type == "bakery":
+			var fl_s: int = game.resources.get("flour", 0) if game != null else 0
+			var br_s: int = game.food_stats.get("bread", 0) if game != null else 0
+			lines.append("Steinofen: %s | Mehl: %d | Brot: %d" % ["Aktiv" if auto_craft_swords else "Pausiert", fl_s, br_s])
 		elif b_type == "smithy":
 			lines.append("Schmiede: %s (%d%%)" % ["Aktiv" if auto_craft_swords else "Pausiert", int(craft_progress * 100.0)])
+		elif b_type == "bowyer":
+			lines.append("Bogenbau: %s (%d%%)" % ["Aktiv" if auto_craft_swords else "Pausiert", int(craft_progress * 100.0)])
+		elif b_type == "academy":
+			var t_cnt: int = game.researched_techs.size() if game != null else 0
+			lines.append("Erforschte Technologien: %d / %d (Klicke Icons rechts!)" % [t_cnt, GameData.TECH_META.size()])
 		elif b_type == "watchtower":
 			lines.append("Reichweite: %dm" % int(18 + (level - 1) * 3))
 		lines.append(meta.get("desc", ""))
